@@ -20,6 +20,8 @@ services:
     environment:
       PORT: "3000"
       DATA_DIR: "/data"
+      RECOMMENDATION_LLM_URL: "http://203.250.33.67:30454/v1"
+      RECOMMENDATION_LLM_MODEL: "Qwen/Qwen3.8-Flash-Next-FP8"
       DATABASE_URL: "postgresql://worklog:worklog_db_password@postgres:5432/worklog_calendar"
       WORKLOG_USERNAME: "admin"
       WORKLOG_PASSWORD: "1q2w3e4r"
