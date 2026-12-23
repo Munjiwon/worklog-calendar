@@ -11,7 +11,10 @@ function setup() {
   const document = {
     addEventListener() {},
     querySelector(id) {
-      if (!controls.has(id)) controls.set(id, { addEventListener() {}, validity: { valid: true } });
+      if (!controls.has(id)) controls.set(id, {
+        addEventListener(type, handler) { this[type] = handler; },
+        validity: { valid: true }
+      });
       return controls.get(id);
     }
   };
@@ -131,4 +134,33 @@ test("weekly tag copy still adds seven days across month boundaries", () => {
     shifts = [{ tag: "A", date: "2026-10-29" }];
   `, context);
   assert.equal(context.getSelectedTagCopies()[0].date, "2026-11-05");
+});
+
+test("weekly clipboard stores only checked tags and preserves weekday offsets without moving the calendar", () => {
+  const { context } = setup();
+  vm.runInContext(`
+    tagCopyPeriod = "clipboard";
+    currentWeekStart = parseISODate("2026-10-26");
+    shifts = [
+      { tag: "B", date: "2026-10-26" },
+      { tag: "A", date: "2026-11-01", title: "지원", start: "11:00", end: "13:00" },
+      { tag: "A", date: "2026-11-02" }
+    ];
+  `, context);
+  let saved;
+  context.setWeekClipboard = items => { saved = items; };
+  context.closeTagCopyModalDialog = () => {};
+  context.alert = () => {};
+  const submit = () => context.document.querySelector("#tagCopyForm").submit({ preventDefault() {} });
+  submit();
+  assert.equal(saved.length, 1);
+  assert.deepEqual({ ...saved[0] }, {
+    title: "지원", tag: "A", dayOffset: 6, start: "11:00", end: "13:00"
+  });
+  assert.equal(vm.runInContext("toISODate(currentWeekStart)", context), "2026-10-26");
+  assert.equal(vm.runInContext("shifts.length", context), 3);
+  const previous = saved;
+  context.document.querySelector("#copyTagChoices").querySelectorAll = () => [];
+  submit();
+  assert.equal(saved, previous);
 });

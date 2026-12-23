@@ -389,24 +389,7 @@ thisMonth.addEventListener("click", () => {
   render();
 });
 
-copyWeek.addEventListener("click", () => {
-  const weekShifts = getWeekShifts(currentWeekStart);
-  if (weekShifts.length === 0) {
-    alert("복사할 주간 일정이 없습니다.");
-    return;
-  }
-
-  const copied = weekShifts.map((shift) => ({
-    title: shift.title,
-    tag: getShiftTag(shift),
-    dayOffset: getDayDiff(parseISODate(shift.date), currentWeekStart),
-    start: shift.start,
-    end: shift.end
-  }));
-  setWeekClipboard(copied);
-  render();
-  alert(`${copied.length}건의 주간 일정을 복사했습니다.`);
-});
+copyWeek.addEventListener("click", () => openTagCopyModal("clipboard"));
 
 pasteWeek.addEventListener("click", () => {
   const copied = loadWeekClipboard();
@@ -664,15 +647,29 @@ copyTagChoices.addEventListener("change", renderTagCopyPreview);
 
 tagCopyForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  const isWeekCopy = tagCopyPeriod === "week";
-  const targetMonth = tagCopyTargetMonth.value;
   const range = getTagCopyRange();
   if (!range) return;
-  const periodLabel = isWeekCopy ? "다음 주" : formatMonthKey(targetMonth);
-  const copied = getSelectedTagCopies(range).map(({ shift, tag, date }) =>
+  const selected = getSelectedTagCopies(range);
+  if (!selected.length) return;
+
+  if (tagCopyPeriod === "clipboard") {
+    setWeekClipboard(selected.map(({ shift, tag }) => ({
+      title: shift.title,
+      tag,
+      dayOffset: getDayDiff(parseISODate(shift.date), range.start),
+      start: shift.start,
+      end: shift.end
+    })));
+    closeTagCopyModalDialog();
+    pasteWeek.disabled = false;
+    alert(`${selected.length}건의 주간 일정을 복사했습니다.`);
+    return;
+  }
+
+  const periodLabel = tagCopyPeriod === "week" ? "다음 주" : formatMonthKey(tagCopyTargetMonth.value);
+  const copied = selected.map(({ shift, tag, date }) =>
     makeShift(shift.title, tag, date, shift.start, shift.end)
   );
-  if (!copied.length) return;
 
   if (!confirmTimetableConflicts(copied, "복사")) return;
 
@@ -2536,15 +2533,23 @@ function setPdfImportMessage(message) {
   pdfImportMessage.classList.toggle("hidden", !message);
 }
 
+function isWeeklyTagCopy(period) {
+  return period === "week" || period === "clipboard";
+}
+
 function openTagCopyModal(period = "week") {
-  const isWeekCopy = period === "week";
+  const isWeekCopy = isWeeklyTagCopy(period);
   if (isWeekCopy && !getWeekShifts(currentWeekStart).length) {
-    alert("다음 주로 복사할 이번 주 일정이 없습니다.");
+    alert("복사할 주간 일정이 없습니다.");
     return;
   }
   tagCopyPeriod = period;
-  tagCopyModalTitle.textContent = isWeekCopy ? "태그 다음주 복사"
-    : period === "month" ? "태그 다음 달 복사" : "태그 특정 달 복사";
+  tagCopyModalTitle.textContent = {
+    clipboard: "주간 복사",
+    week: "태그 다음주 복사",
+    month: "태그 다음 달 복사",
+    "custom-month": "태그 특정 달 복사"
+  }[period];
   tagCopyMonths.hidden = isWeekCopy;
   tagCopySourceMonth.required = tagCopyTargetMonth.required = !isWeekCopy;
   if (!isWeekCopy) {
@@ -2569,10 +2574,11 @@ function firstMonday(monthStart) {
 }
 
 function getTagCopyRange() {
-  if (tagCopyPeriod === "week") {
+  if (isWeeklyTagCopy(tagCopyPeriod)) {
+    const target = tagCopyPeriod === "clipboard" ? currentWeekStart : addDays(currentWeekStart, 7);
     return {
       start: currentWeekStart, end: addDays(currentWeekStart, 6),
-      target: addDays(currentWeekStart, 7), targetEnd: addDays(currentWeekStart, 13)
+      target, targetEnd: addDays(target, 6)
     };
   }
   const source = tagCopySourceMonth.value;
@@ -2626,7 +2632,7 @@ function formatTagCopyDate(date) {
 
 function renderTagCopyChoices() {
   const range = getTagCopyRange();
-  if (tagCopyPeriod !== "week") {
+  if (!isWeeklyTagCopy(tagCopyPeriod)) {
     const label = (date) => formatTagCopyDate(toISODate(date));
     tagCopyRange.textContent = range
       ? `${label(range.start)} ~ ${label(range.end)} → ${label(range.target)} ~ ${label(range.targetEnd)}`
@@ -2670,7 +2676,7 @@ function renderTagCopyChoices() {
       checkbox.type = "checkbox";
       checkbox.value = tag;
       checkbox.disabled = count === 0;
-      checkbox.checked = count > 0 && selected.has(tag);
+      checkbox.checked = count > 0 && (tagCopyPeriod === "clipboard" || selected.has(tag));
       pill.className = "tag-pill";
       pill.textContent = tag;
       amount.textContent = `${count}건`;
@@ -2690,7 +2696,7 @@ function renderTagCopyPreview() {
   const copies = getSelectedTagCopies();
   tagCopySubmit.disabled = !copies.length;
   tagCopySubmit.textContent = copies.length ? `${copies.length}건 복사` : "복사";
-  tagCopyPreview.hidden = !copies.length || tagCopyPeriod === "week";
+  tagCopyPreview.hidden = !copies.length || isWeeklyTagCopy(tagCopyPeriod);
   const list = tagCopyPreview.querySelector("ul");
   list.replaceChildren();
   if (tagCopyPreview.hidden) return;
