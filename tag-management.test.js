@@ -21,7 +21,7 @@ function setup(approve = true) {
   context.confirm = text => {context.warning=text;return approve;};
   for(const fn of ['ensureTagColor','saveTagColors','saveTagTargetMinutes','saveTagMealSettings','saveHiddenCalendarTags','saveShifts','render']) context[fn]=()=>{};
   vm.createContext(context);
-  vm.runInContext(source.slice(source.indexOf('function renameTag('),source.indexOf('function startTitleEdit(')),context);
+  vm.runInContext(source.slice(source.indexOf('function renameTag('),source.indexOf('function layoutDayShifts(')),context);
   return context;
 }
 test('renaming migrates shifts, targets, settings, filters and clipboard',()=>{

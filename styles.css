@@ -1233,15 +1233,6 @@ button:disabled {
 .item-title {
   display: block;
   margin-bottom: 5px;
-  cursor: text;
-}
-
-.title-edit-input {
-  height: 32px;
-  width: 100%;
-  min-width: 160px;
-  border-color: var(--primary);
-  font-weight: 800;
 }
 
 .item-tag {
@@ -1529,6 +1520,10 @@ button:disabled {
 .shift-block.selected {
   border-color: var(--primary);
   box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.35), 0 10px 22px rgba(31, 42, 68, 0.14);
+}
+
+.shift-block:not(.selected) .resize-handle {
+  display: none;
 }
 
 .resize-handle {

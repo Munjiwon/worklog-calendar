@@ -572,10 +572,16 @@ editForm.addEventListener("submit", (event) => {
 
 closeEditModal.addEventListener("click", closeModal);
 editModal.addEventListener("click", (event) => {
+  // A month chip opens on the first click. Its second click can land on the dialog.
+  if (event.detail > 1 && (event.target === editModal || event.target.closest("button"))) {
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
   if (event.target === editModal || event.target.closest("[data-modal-cancel]")) {
     closeModal();
   }
-});
+}, true);
 
 copyForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -838,18 +844,28 @@ mealSettings.addEventListener("change", (event) => {
   render();
 });
 
-shiftList.addEventListener("dblclick", (event) => {
-  const title = event.target.closest(".item-title");
-  if (!title) return;
-  startTitleEdit(title);
-});
+function editShiftOnDoubleClick(event) {
+  if (event.target.closest("button, input")) return;
+  const item = event.target.closest(".shift-block, .shift-item");
+  if (!item) return;
+  const shift = shifts.find((entry) => entry.id === item.dataset.id);
+  if (shift) openEditModal(shift);
+}
+
+shiftList.addEventListener("dblclick", editShiftOnDoubleClick);
+calendar.addEventListener("dblclick", editShiftOnDoubleClick);
 
 calendar.addEventListener("click", (event) => {
   const block = event.target.closest(".shift-block");
   if (!block) return;
   if (event.target.closest(".resize-handle")) return;
+  // Keep the clicked block in the DOM so the browser can dispatch dblclick.
   selectedShiftId = block.dataset.id;
-  render();
+  calendar.querySelector(".shift-block.selected")?.classList.remove("selected");
+  block.classList.add("selected");
+  shiftList.querySelectorAll(".shift-item").forEach((item) => {
+    item.classList.toggle("selected", item.dataset.id === selectedShiftId);
+  });
 });
 
 document.addEventListener("keydown", (event) => {
@@ -1681,7 +1697,7 @@ function renderShiftList(weekShifts, overlapIds) {
       item.classList.toggle("selected", selectedShiftId === shift.id);
       item.classList.toggle("holiday-excluded", holiday);
       item.querySelector(".item-title").textContent = shift.title;
-      item.querySelector(".item-title").dataset.id = shift.id;
+      item.dataset.id = shift.id;
       const tag = getShiftTag(shift);
       const color = getTagColor(tag);
       const tagPill = item.querySelector(".item-tag");
@@ -1957,6 +1973,7 @@ function makeShiftBlock(shift, isOverlap, lane = 0, laneCount = 1, isExcluded = 
   block.style.setProperty("--shift-border", tagColor.border);
   block.style.setProperty("--shift-text", tagColor.text);
   block.draggable = true;
+  block.title = "더블클릭하여 근무 수정";
   block.dataset.id = shift.id;
   block.style.top = `${((visibleStart - VIEW_START_MINUTES) / 60) * HOUR_HEIGHT}px`;
   block.style.height = `${Math.max(((visibleEnd - visibleStart) / 60) * HOUR_HEIGHT, 28)}px`;
@@ -1975,7 +1992,7 @@ function makeShiftBlock(shift, isOverlap, lane = 0, laneCount = 1, isExcluded = 
   content.className = "shift-content";
   content.innerHTML = `<strong>${escapeHtml(shift.title)}</strong>`;
   block.append(content);
-  if (selectedShiftId === shift.id && !isExcluded) {
+  if (!isExcluded) {
     block.append(makeResizeHandle("start"));
     block.append(makeResizeHandle("end"));
   }
@@ -2844,45 +2861,6 @@ function deleteTag(tag) {
   saveHiddenCalendarTags();
   saveShifts();
   render();
-}
-
-function startTitleEdit(titleElement) {
-  const id = titleElement.dataset.id;
-  const shift = shifts.find((item) => item.id === id);
-  if (!shift || titleElement.querySelector("input")) return;
-
-  const input = document.createElement("input");
-  input.className = "title-edit-input";
-  input.type = "text";
-  input.value = shift.title;
-  input.setAttribute("aria-label", "근무명 수정");
-  titleElement.replaceChildren(input);
-  input.focus();
-  input.select();
-  let cancelled = false;
-
-  const save = () => {
-    if (cancelled) return;
-    const title = input.value.trim();
-    if (!title) {
-      render();
-      return;
-    }
-    shifts = shifts.map((item) => (
-      item.id === id ? { ...item, title } : item
-    ));
-    saveShifts();
-    render();
-  };
-
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") input.blur();
-    if (event.key === "Escape") {
-      cancelled = true;
-      render();
-    }
-  });
-  input.addEventListener("blur", save, { once: true });
 }
 
 function layoutDayShifts(dayShifts) {
