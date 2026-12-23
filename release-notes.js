@@ -2,6 +2,16 @@
   // Historical dates are commit dates, not verified production deployment dates.
   const releases = [
   {
+    "version": "1.4.0",
+    "date": "2026-12-23",
+    "title": "주간 복사 태그 선택과 일정 더블클릭 수정",
+    "changes": [
+      "주간 복사를 열면 모든 태그가 선택되어 있습니다. 필요한 태그만 남기고 복사해 원하는 주에 붙여넣을 수 있습니다.",
+      "주간 달력과 왼쪽 일정 목록에서 일정을 더블클릭하면 근무 수정 창이 열립니다.",
+      "태그별 근무 시간 제목에 (주간)을 추가해 집계 기간을 표시합니다."
+    ]
+  },
+  {
     "version": "1.3.0",
     "date": "2026-12-23",
     "title": "태그 일정의 월 단위·주 단위 복사",
