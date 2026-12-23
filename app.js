@@ -85,8 +85,14 @@ const tagCopyModal = document.querySelector("#tagCopyModal");
 const tagCopyForm = document.querySelector("#tagCopyForm");
 const closeTagCopyModal = document.querySelector("#closeTagCopyModal");
 const tagCopyModalTitle = document.querySelector("#tagCopyModalTitle");
-const tagCopyTargetMonthField = document.querySelector("#tagCopyTargetMonthField");
+const tagCopyMonths = document.querySelector("#tagCopyMonths");
+const tagCopySourceMonth = document.querySelector("#tagCopySourceMonth");
 const tagCopyTargetMonth = document.querySelector("#tagCopyTargetMonth");
+const tagCopyBasis = document.querySelector("#tagCopyBasis");
+const tagCopyRange = document.querySelector("#tagCopyRange");
+const tagCopyHelp = document.querySelector("#tagCopyHelp");
+const tagCopyPreview = document.querySelector("#tagCopyPreview");
+const tagCopySubmit = document.querySelector("#tagCopySubmit");
 const copyTagChoices = document.querySelector("#copyTagChoices");
 const selectAllCopyTags = document.querySelector("#selectAllCopyTags");
 const editId = document.querySelector("#editId");
@@ -426,7 +432,21 @@ pasteWeek.addEventListener("click", () => {
 copyTagsNextWeek.addEventListener("click", () => openTagCopyModal("week"));
 copyTagsNextMonth.addEventListener("click", () => openTagCopyModal("month"));
 copyTagsToMonth.addEventListener("click", () => openTagCopyModal("custom-month"));
-tagCopyTargetMonth.addEventListener("click", () => openNativePicker(tagCopyTargetMonth));
+tagCopyBasis.addEventListener("change", renderTagCopyChoices);
+for (const input of [tagCopySourceMonth, tagCopyTargetMonth]) {
+  input.addEventListener("click", () => openNativePicker(input));
+  input.addEventListener("input", () => {
+    if (tagCopyPeriod === "month") {
+      if (input === tagCopySourceMonth) {
+        setNextTagCopyMonth();
+      } else {
+        tagCopyPeriod = "custom-month";
+        tagCopyModalTitle.textContent = "태그 특정 달 복사";
+      }
+    }
+    renderTagCopyChoices();
+  });
+}
 
 calendar.addEventListener("click", (event) => {
   const button = event.target.closest("[data-holiday-toggle]");
@@ -635,60 +655,24 @@ tagCopyModal.addEventListener("click", (event) => {
 });
 
 selectAllCopyTags.addEventListener("click", () => {
-  copyTagChoices.querySelectorAll("input[type='checkbox']").forEach((input) => {
+  copyTagChoices.querySelectorAll("input:enabled").forEach((input) => {
     input.checked = true;
   });
+  renderTagCopyPreview();
 });
+copyTagChoices.addEventListener("change", renderTagCopyPreview);
 
 tagCopyForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const isWeekCopy = tagCopyPeriod === "week";
-  const isCustomMonthCopy = tagCopyPeriod === "custom-month";
-  let targetMonthStart = null;
-  let periodLabel = "다음 주";
-
-  if (!isWeekCopy) {
-    const targetMonthValue = isCustomMonthCopy
-      ? tagCopyTargetMonth.value
-      : toISODate(addMonths(currentMonthStart, 1)).slice(0, 7);
-    if (!targetMonthValue) {
-      alert("복사할 달을 선택해주세요.");
-      return;
-    }
-    if (targetMonthValue === toISODate(currentMonthStart).slice(0, 7)) {
-      alert("현재 달과 다른 달을 선택해주세요.");
-      return;
-    }
-    targetMonthStart = parseISODate(`${targetMonthValue}-01`);
-    periodLabel = isCustomMonthCopy ? formatMonthKey(targetMonthValue) : "다음 달";
-  }
-
-  const selectedTags = new Set(
-    [...copyTagChoices.querySelectorAll("input:checked")].map((input) => normalizeTag(input.value))
+  const targetMonth = tagCopyTargetMonth.value;
+  const range = getTagCopyRange();
+  if (!range) return;
+  const periodLabel = isWeekCopy ? "다음 주" : formatMonthKey(targetMonth);
+  const copied = getSelectedTagCopies(range).map(({ shift, tag, date }) =>
+    makeShift(shift.title, tag, date, shift.start, shift.end)
   );
-
-  if (selectedTags.size === 0) {
-    alert(`${periodLabel}로 복사할 태그를 하나 이상 선택해주세요.`);
-    return;
-  }
-
-  const sourceShifts = getTagCopySourceShifts(tagCopyPeriod);
-  const copied = sourceShifts
-    .filter((shift) => selectedTags.has(getShiftTag(shift)))
-    .map((shift) => makeShift(
-      shift.title,
-      getShiftTag(shift),
-      isWeekCopy
-        ? toISODate(addDays(parseISODate(shift.date), 7))
-        : moveDateToMonth(shift.date, targetMonthStart),
-      shift.start,
-      shift.end
-    ));
-
-  if (copied.length === 0) {
-    alert(`선택한 태그에 해당하는 이번 ${isWeekCopy ? "주" : "달"} 일정이 없습니다.`);
-    return;
-  }
+  if (!copied.length) return;
 
   if (!confirmTimetableConflicts(copied, "복사")) return;
 
@@ -696,13 +680,8 @@ tagCopyForm.addEventListener("submit", (event) => {
   selectedShiftId = null;
   saveShifts();
   closeTagCopyModalDialog();
-  if (isWeekCopy) {
-    currentWeekStart = addDays(currentWeekStart, 7);
-    currentMonthStart = startOfMonth(currentWeekStart);
-  } else {
-    currentMonthStart = targetMonthStart;
-    currentWeekStart = startOfWeek(currentMonthStart);
-  }
+  currentMonthStart = startOfMonth(range.target);
+  currentWeekStart = startOfWeek(range.target);
   render();
   alert(`${copied.length}건의 일정을 ${periodLabel}로 복사했습니다.`);
 });
@@ -1507,16 +1486,14 @@ function render() {
 }
 
 function getWeekShifts(weekStart) {
-  const weekEnd = addDays(weekStart, 6);
-  return shifts
-    .filter((shift) => shift.date >= toISODate(weekStart) && shift.date <= toISODate(weekEnd))
-    .sort((a, b) => `${a.date} ${a.start}`.localeCompare(`${b.date} ${b.start}`));
+  return getShiftsInRange(weekStart, addDays(weekStart, 6));
 }
 
-function getMonthShifts(monthStart) {
-  const monthKey = toISODate(startOfMonth(monthStart)).slice(0, 7);
+function getShiftsInRange(start, end) {
+  const first = toISODate(start);
+  const last = toISODate(end);
   return shifts
-    .filter((shift) => shift.date.startsWith(monthKey))
+    .filter((shift) => shift.date >= first && shift.date <= last)
     .sort((a, b) => `${a.date} ${a.start}`.localeCompare(`${b.date} ${b.start}`));
 }
 
@@ -2560,34 +2537,127 @@ function setPdfImportMessage(message) {
 }
 
 function openTagCopyModal(period = "week") {
-  tagCopyPeriod = ["month", "custom-month"].includes(period) ? period : "week";
-  const isWeekCopy = tagCopyPeriod === "week";
-  const isCustomMonthCopy = tagCopyPeriod === "custom-month";
-  const sourcePeriodLabel = isWeekCopy ? "이번 주" : "이번 달";
-  const destinationLabel = isCustomMonthCopy ? "특정 달" : `다음 ${isWeekCopy ? "주" : "달"}`;
-  const sourceShifts = getTagCopySourceShifts(tagCopyPeriod);
-  if (sourceShifts.length === 0) {
-    alert(`${destinationLabel}로 복사할 ${sourcePeriodLabel} 일정이 없습니다.`);
+  const isWeekCopy = period === "week";
+  if (isWeekCopy && !getWeekShifts(currentWeekStart).length) {
+    alert("다음 주로 복사할 이번 주 일정이 없습니다.");
     return;
   }
+  tagCopyPeriod = period;
+  tagCopyModalTitle.textContent = isWeekCopy ? "태그 다음주 복사"
+    : period === "month" ? "태그 다음 달 복사" : "태그 특정 달 복사";
+  tagCopyMonths.hidden = isWeekCopy;
+  tagCopySourceMonth.required = tagCopyTargetMonth.required = !isWeekCopy;
+  if (!isWeekCopy) {
+    tagCopySourceMonth.value = toISODate(currentMonthStart).slice(0, 7);
+    setNextTagCopyMonth();
+  }
+  renderTagCopyChoices();
+  tagCopyModal.classList.remove("hidden");
+  if (isWeekCopy) copyTagChoices.querySelector("input")?.focus();
+  else tagCopySourceMonth.focus();
+}
 
-  const tagCounts = new Map();
-  sourceShifts.forEach((shift) => {
-    const tag = getShiftTag(shift);
-    tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
-  });
-
-  tagCopyModalTitle.textContent = `태그 ${destinationLabel.replace(" ", "")} 복사`;
-  copyTagChoices.setAttribute("aria-label", `${destinationLabel}로 복사할 태그`);
-  tagCopyTargetMonthField.classList.toggle("hidden", !isCustomMonthCopy);
-  tagCopyTargetMonth.required = isCustomMonthCopy;
-  tagCopyTargetMonth.value = isCustomMonthCopy
-    ? toISODate(addMonths(currentMonthStart, 1)).slice(0, 7)
+function setNextTagCopyMonth() {
+  const source = tagCopySourceMonth.value;
+  tagCopyTargetMonth.value = source && tagCopySourceMonth.validity.valid && source !== "9999-12"
+    ? toISODate(addMonths(parseISODate(`${source}-01`), 1)).slice(0, 7)
     : "";
-  copyTagChoices.innerHTML = "";
+}
+
+function firstMonday(monthStart) {
+  return addDays(monthStart, (8 - monthStart.getDay()) % 7);
+}
+
+function getTagCopyRange() {
+  if (tagCopyPeriod === "week") {
+    return {
+      start: currentWeekStart, end: addDays(currentWeekStart, 6),
+      target: addDays(currentWeekStart, 7), targetEnd: addDays(currentWeekStart, 13)
+    };
+  }
+  const source = tagCopySourceMonth.value;
+  const target = tagCopyTargetMonth.value;
+  if (!tagCopySourceMonth.validity.valid || !tagCopyTargetMonth.validity.valid || source === target) return null;
+  const start = parseISODate(`${source}-01`);
+  const destination = parseISODate(`${target}-01`);
+  if (tagCopyBasis.value === "weeks") {
+    const first = firstMonday(start);
+    const next = firstMonday(addMonths(start, 1));
+    const targetStart = firstMonday(destination);
+    const targetNext = firstMonday(addMonths(destination, 1));
+    const days = Math.min(getDayDiff(next, first), getDayDiff(targetNext, targetStart));
+    return {
+      start: first, end: addDays(next, -1),
+      target: targetStart, targetEnd: addDays(targetStart, days - 1)
+    };
+  }
+  return {
+    start, end: addDays(addMonths(start, 1), -1),
+    target: destination, targetEnd: addDays(addMonths(destination, 1), -1),
+    byWeekday: true
+  };
+}
+
+function getTagCopyPlan(range = getTagCopyRange()) {
+  if (!range) return [];
+  const { start, end, target, targetEnd, byWeekday } = range;
+  const offset = getDayDiff(target, start);
+  return getShiftsInRange(start, end).map((shift) => {
+    const tag = getShiftTag(shift);
+    if (byWeekday) return { shift, tag, date: moveDateToMonth(shift.date, target) };
+    const date = addDays(parseISODate(shift.date), offset);
+    return { shift, tag, date: date <= targetEnd ? toISODate(date) : null };
+  });
+}
+
+function getSelectedCopyTags() {
+  return new Set([...copyTagChoices.querySelectorAll("input:checked")].map((input) => input.value));
+}
+
+function getSelectedTagCopies(range = getTagCopyRange()) {
+  const selected = getSelectedCopyTags();
+  return getTagCopyPlan(range).filter(({ tag, date }) => date && selected.has(tag));
+}
+
+function formatTagCopyDate(date) {
+  const weekday = dayNames[(parseISODate(date).getDay() + 6) % 7];
+  return `${date.slice(5).replace("-", "/")}(${weekday})`;
+}
+
+function renderTagCopyChoices() {
+  const range = getTagCopyRange();
+  if (tagCopyPeriod !== "week") {
+    const label = (date) => formatTagCopyDate(toISODate(date));
+    tagCopyRange.textContent = range
+      ? `${label(range.start)} ~ ${label(range.end)} → ${label(range.target)} ~ ${label(range.targetEnd)}`
+      : "";
+    tagCopyHelp.textContent = (tagCopyBasis.value === "weeks"
+      ? "첫 월요일부터 다음 달 첫 월요일 전날까지 주별로 옮깁니다. 대상 월에 없는 주는 제외합니다."
+      : "첫째 목요일은 첫째 목요일로 옮깁니다. 대상 월에 없는 다섯째 요일은 제외합니다.")
+      + " 공휴일 일정도 복사합니다.";
+  }
+  const selected = getSelectedCopyTags();
+  const tagCounts = new Map();
+  for (const { tag, date, shift } of getTagCopyPlan(range)) {
+    if (!tagCounts.has(tag)) tagCounts.set(tag, { count: 0, skipped: [] });
+    const group = tagCounts.get(tag);
+    if (date) group.count++;
+    else group.skipped.push(formatTagCopyDate(shift.date));
+  }
+
+  copyTagChoices.replaceChildren();
+  if (!tagCounts.size) {
+    if (!tagCopySourceMonth.validity.valid || !tagCopyTargetMonth.validity.valid) {
+      copyTagChoices.textContent = "원본 월과 붙여넣을 월을 선택해주세요.";
+    } else if (tagCopySourceMonth.value === tagCopyTargetMonth.value) {
+      copyTagChoices.textContent = "원본 월과 다른 달을 선택해주세요.";
+    } else {
+      copyTagChoices.textContent = "선택한 원본 기간에 일정이 없습니다.";
+    }
+  }
   [...tagCounts.entries()]
     .sort((a, b) => a[0].localeCompare(b[0], "ko-KR"))
-    .forEach(([tag, count]) => {
+    .forEach(([tag, { count, skipped }]) => {
       const color = getTagColor(tag);
       const label = document.createElement("label");
       const checkbox = document.createElement("input");
@@ -2599,31 +2669,52 @@ function openTagCopyModal(period = "week") {
       label.style.setProperty("--tag-text", color.text);
       checkbox.type = "checkbox";
       checkbox.value = tag;
-      checkbox.checked = false;
+      checkbox.disabled = count === 0;
+      checkbox.checked = count > 0 && selected.has(tag);
       pill.className = "tag-pill";
       pill.textContent = tag;
       amount.textContent = `${count}건`;
       label.append(checkbox, pill, amount);
       copyTagChoices.append(label);
+      if (skipped.length) {
+        const note = document.createElement("small");
+        note.textContent = `${skipped.length}건 제외 · ${skipped.join(", ")}`;
+        copyTagChoices.append(note);
+      }
     });
-
-  tagCopyModal.classList.remove("hidden");
-  if (isCustomMonthCopy) {
-    tagCopyTargetMonth.focus();
-  } else {
-    copyTagChoices.querySelector("input")?.focus();
-  }
+  selectAllCopyTags.disabled = !copyTagChoices.querySelector("input:enabled");
+  renderTagCopyPreview();
 }
 
-function getTagCopySourceShifts(period) {
-  return period === "week" ? getWeekShifts(currentWeekStart) : getMonthShifts(currentMonthStart);
+function renderTagCopyPreview() {
+  const copies = getSelectedTagCopies();
+  tagCopySubmit.disabled = !copies.length;
+  tagCopySubmit.textContent = copies.length ? `${copies.length}건 복사` : "복사";
+  tagCopyPreview.hidden = !copies.length || tagCopyPeriod === "week";
+  const list = tagCopyPreview.querySelector("ul");
+  list.replaceChildren();
+  if (tagCopyPreview.hidden) return;
+
+  let conflicts = 0;
+  for (const { shift, tag, date } of copies) {
+    const row = document.createElement("li");
+    const classes = getConflictingClasses({ ...shift, date });
+    row.textContent = `${formatTagCopyDate(shift.date)} → ${formatTagCopyDate(date)} · ${shift.start}–${shift.end} · ${tag} · ${shift.title}`;
+    if (classes.length) {
+      conflicts++;
+      row.className = "class-conflict";
+      row.textContent += ` · 수업 겹침 (${classes.map((entry) => entry.title).join(", ")})`;
+    }
+    list.append(row);
+  }
+  tagCopyPreview.querySelector("summary").textContent =
+    `복사 일정 미리보기 ${copies.length}건` + (conflicts ? ` · 수업 겹침 ${conflicts}건` : "");
 }
 
 function closeTagCopyModalDialog() {
   tagCopyModal.classList.add("hidden");
   tagCopyForm.reset();
-  tagCopyTargetMonthField.classList.add("hidden");
-  tagCopyTargetMonth.required = false;
+  tagCopyPreview.open = false;
   copyTagChoices.innerHTML = "";
 }
 
@@ -2996,17 +3087,11 @@ function addMonths(date, amount) {
 
 function moveDateToMonth(value, targetMonth) {
   const source = parseISODate(value);
-  const normalizedTargetMonth = startOfMonth(targetMonth);
-  const targetLastDay = new Date(
-    normalizedTargetMonth.getFullYear(),
-    normalizedTargetMonth.getMonth() + 1,
-    0
-  ).getDate();
-  return toISODate(new Date(
-    normalizedTargetMonth.getFullYear(),
-    normalizedTargetMonth.getMonth(),
-    Math.min(source.getDate(), targetLastDay)
-  ));
+  const first = startOfMonth(targetMonth);
+  const weekdayOffset = (source.getDay() - first.getDay() + 7) % 7;
+  const weekIndex = Math.floor((source.getDate() - 1) / 7);
+  const target = addDays(first, weekdayOffset + weekIndex * 7);
+  return target.getMonth() === first.getMonth() ? toISODate(target) : null;
 }
 
 function getDayDiff(date, baseDate) {

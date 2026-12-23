@@ -396,6 +396,64 @@ select {
   background: var(--swatch-bg);
 }
 
+#tagCopyForm {
+  min-width: 0;
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+#tagCopyMonths .modal-row {
+  flex-wrap: wrap;
+}
+
+#tagCopyMonths .modal-row label {
+  flex-basis: 160px;
+  min-width: 0;
+}
+
+.tag-copy-basis {
+  margin-top: 10px;
+}
+
+#tagCopyMonths #tagCopyRange {
+  font-weight: 700;
+  color: var(--text);
+}
+
+#tagCopyMonths p,
+.tag-copy-choices small {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.tag-copy-choices small {
+  margin: -4px 0 0;
+}
+
+#tagCopyPreview summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--primary-dark);
+}
+
+#tagCopyPreview ul {
+  max-height: 25dvh;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+#tagCopyPreview .class-conflict {
+  color: var(--danger);
+}
+
 .tag-copy-choices {
   display: grid;
   gap: 8px;
@@ -403,7 +461,8 @@ select {
 
 .tag-copy-tools {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .tag-copy-tools .secondary {
