@@ -1701,7 +1701,7 @@ function renderShiftList(weekShifts, overlapIds) {
     items.forEach((shift) => {
       const item = template.content.firstElementChild.cloneNode(true);
       const holiday = isHoliday(shift.date);
-      const classConflict = getTimetableConflicts([shift])[0];
+      const classConflict = getConflictingClasses(shift)[0];
       item.classList.toggle("overlap", overlapIds.has(shift.id));
       item.classList.toggle("class-conflict", Boolean(classConflict));
       item.classList.toggle("selected", selectedShiftId === shift.id);
@@ -1718,7 +1718,7 @@ function renderShiftList(weekShifts, overlapIds) {
       item.querySelector(".item-meta").textContent =
         holiday
           ? `${formatDate(parseISODate(shift.date))} ${shift.start}-${shift.end} · 휴일 제외`
-          : `${formatDate(parseISODate(shift.date))} ${shift.start}-${shift.end} · 자동 식사차감 ${formatDuration(getMealDeductionMinutes(shift))} · 실근무 ${formatDuration(getNetMinutes(shift))}${classConflict ? ` · 수업 겹침: ${classConflict.entry.title}` : ""}`;
+          : `${formatDate(parseISODate(shift.date))} ${shift.start}-${shift.end} · 자동 식사차감 ${formatDuration(getMealDeductionMinutes(shift))} · 실근무 ${formatDuration(getNetMinutes(shift))}${classConflict ? ` · 수업 겹침: ${classConflict.title}` : ""}`;
       item.querySelectorAll("[data-action]").forEach((button) => {
         button.dataset.id = shift.id;
       });
@@ -1864,7 +1864,7 @@ function makeMonthShiftChip(shift, isExcluded = false) {
   const color = getTagColor(getShiftTag(shift));
   const chip = document.createElement("span");
   chip.className = `month-shift-chip${isExcluded ? " holiday-excluded" : ""}`;
-  chip.classList.toggle("class-conflict", getTimetableConflicts([shift]).length > 0);
+  chip.classList.toggle("class-conflict", getConflictingClasses(shift).length > 0);
   chip.dataset.id = shift.id;
   chip.style.setProperty("--tag-bg", color.bg);
   chip.style.setProperty("--tag-border", color.border);
@@ -1975,7 +1975,7 @@ function makeShiftBlock(shift, isOverlap, lane = 0, laneCount = 1, isExcluded = 
   const leftPxOffset = leftBase - (chromeWidth * lane) / laneCount + gutter * lane - (gutter * (laneCount - 1) * lane) / laneCount;
   const block = document.createElement("div");
   block.className = `shift-block${isOverlap ? " overlap" : ""}`;
-  block.classList.toggle("class-conflict", getTimetableConflicts([shift]).length > 0);
+  block.classList.toggle("class-conflict", getConflictingClasses(shift).length > 0);
   block.classList.toggle("holiday-excluded", isExcluded);
   block.classList.toggle("selected", selectedShiftId === shift.id);
   const tagColor = getTagColor(getShiftTag(shift));
@@ -2124,16 +2124,18 @@ function getClassesForDate(date) {
   return timetable.filter((entry) => entry.dayOfWeek === dayOfWeek && applicableSemesterIds.has(entry.semesterId));
 }
 
-function getTimetableConflicts(items) {
-  return items.flatMap((item) => getClassesForDate(item.date)
-    .filter((entry) => timeToMinutes(item.start) < timeToMinutes(entry.end) && timeToMinutes(entry.start) < timeToMinutes(item.end))
-    .map((entry) => ({ entry, item })));
+function getConflictingClasses(item) {
+  return getClassesForDate(item.date).filter((entry) => hasOverlap(item, entry));
 }
 
 function confirmTimetableConflicts(items, actionLabel) {
-  const conflicts = getTimetableConflicts(items);
+  const conflicts = items.map((item) => ({ item, classes: getConflictingClasses(item) }))
+    .filter(({ classes }) => classes.length);
   if (conflicts.length === 0) return true;
-  const examples = [...new Set(conflicts.slice(0, 3).map(({ entry, item }) => `${item.date} ${entry.title}(${entry.start}-${entry.end})`))];
+  const examples = conflicts.slice(0, 3).map(({ item, classes }) => {
+    const lessons = classes.map((entry) => `${entry.title}(${entry.start}-${entry.end})`).join(", ");
+    return `${item.date} ${item.title}(${item.start}-${item.end}) ↔ ${lessons}`;
+  });
   const suffix = conflicts.length > examples.length ? ` 외 ${conflicts.length - examples.length}건` : "";
   return confirm(`수업 시간과 겹치는 일정이 ${conflicts.length}건 있습니다.\n${examples.join("\n")}${suffix}\n\n그래도 ${actionLabel}할까요?`);
 }
