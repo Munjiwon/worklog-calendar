@@ -80,7 +80,14 @@
   el('recommendClose').onclick = () => { generation++; modal.classList.add('hidden'); el('recommendSchedule').focus(); };
   modal.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); el('recommendClose').click(); } });
   el('recommendForm').addEventListener('input', invalidate);
-  el('recOverlap').onchange = () => el('recAllowed').classList.toggle('hidden', !el('recOverlap').checked);
+  const syncOverlapOptions = event => {
+    const fallback = el('recOverlap'), ignore = el('recIgnoreOverlap');
+    if (event.target === ignore && ignore.checked) fallback.checked = false;
+    if (event.target === fallback && fallback.checked) ignore.checked = false;
+    el('recAllowed').classList.toggle('hidden', !fallback.checked);
+    el('recIgnoreHint').hidden = !ignore.checked;
+  };
+  el('recOverlap').onchange = el('recIgnoreOverlap').onchange = syncOverlapOptions;
   el('recommendForm').onsubmit = async e => {
     e.preventDefault(); invalidate(); const token = generation;
     if (!el('recommendForm').reportValidity()) return;
@@ -88,6 +95,7 @@
     const from = el('recFrom').value, to = el('recTo').value;
     const start = timeToMinutes(el('recStart').value), end = timeToMinutes(el('recEnd').value);
     const tag = el('recTag').value;
+    const ignoreOverlap = el('recIgnoreOverlap').checked;
     const allowed = el('recOverlap').checked ? [...el('recAllowedTags').querySelectorAll('input:checked')].map(x => x.value).filter(t => t !== tag) : [];
     if (from > to || (parseISODate(to) - parseISODate(from)) / 86400000 > 92 || start >= end) { el('recStatus').textContent = '기간은 최대 93일이며, 종료일·종료시간은 시작 이후여야 합니다.'; return; }
     if (el('recOverlap').checked && !allowed.length) { el('recStatus').textContent = '대상 태그 외에 겹침을 허용할 태그를 선택하세요.'; return; }
@@ -111,9 +119,12 @@
       const existing = shifts.map(s => ({...s, tag:getShiftTag(s)}));
       const existingMinutes = existing.filter(s => s.tag === tag && dates.includes(s.date)).reduce((n,s) => n+getNetMinutes(s),0);
       const target = Math.max(0, Number(el('recHours').value)*60 - (el('recMode').value === 'total' ? existingMinutes : 0));
-      options = { dates, existing, history, tag, target, dailyMax:Math.round(Number(el('recDaily').value)*60), start,end,allowed, classes:getClassesForDate, holiday:d => !el('recHoliday').checked && !!getHolidayInfo(d), net:getNetMinutes, preferences:model.patterns };
+      options = { dates, existing, history, tag, target, dailyMax:Math.round(Number(el('recDaily').value)*60), start, end, allowed, ignoreOverlap, classes:getClassesForDate, holiday:d => !el('recHoliday').checked && !!getHolidayInfo(d), net:getNetMinutes, preferences:model.patterns };
       result = WorklogRecommendation.plan(options); snapshot = state();
-      el('recStatus').textContent = `기존 ${duration(existingMinutes)} · 추가 필요 ${duration(target)} · 추천 ${duration(target-result.missing)} · 부족 ${duration(result.missing)}. ${history.length ? `과거 ${history.length}개 일정 참고 · ${model.model ? 'AI 패턴 우선순위 반영' : '기본 패턴 분석 사용 (AI 연결 불가)'}` : '참고 기록 없이 빈 시간 기준으로 추천했습니다.'}`;
+      const historyStatus = history.length
+        ? `과거 ${history.length}개 일정 참고 · ${model.model ? 'AI 패턴 우선순위 반영' : '기본 패턴 분석 사용 (AI 연결 불가)'}`
+        : '이전 일정 패턴을 사용하지 않았습니다.';
+      el('recStatus').textContent = `기존 ${duration(existingMinutes)} · 추가 필요 ${duration(target)} · 추천 ${duration(target-result.missing)} · 부족 ${duration(result.missing)}. ${ignoreOverlap ? '겹침 무시 · ' : ''}${historyStatus}`;
       el('recResults').innerHTML = result.items.map((s,i) => `<label class="rec-check timetable-item"><input type="checkbox" data-rec="${i}" checked><span>${s.date} ${s.start}–${s.end} · 실근무 ${duration(s.minutes)}${s.overlapTags.length ? `<br>겹침 예외: ${s.overlapTags.map(escapeHtml).join(', ')}` : '<br>겹침 없음'}</span></label>`).join('');
       month=from.slice(0,7); el('recViewControls').classList.remove('hidden');
       updateSelection(); syncView();

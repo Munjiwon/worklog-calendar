@@ -80,6 +80,53 @@ test('respects holiday and daily cap including existing time', () => {
   const r=plan({...base,dailyMax:120,existing:[{date:base.dates[0],start:'08:00',end:'09:00',tag:'A'}]});
   assert.equal(r.missing,60);
 });
+
+test('ignore overlap repeats the exact historical slot even when a longer free block exists', () => {
+  const existing = [{ date:base.dates[0], start:'10:00', end:'12:00', tag:'B' }];
+  const history = [{ date:'2026-09-28', start:'10:00', end:'12:00', tag:'A' }];
+  const input = { ...base, end:1020, existing, history };
+  for (const allowed of [[], ['B']]) {
+    const normal = plan({ ...input, allowed });
+    assert.deepEqual(normal.items[0].overlapTags, []);
+    assert.equal(normal.items[0].start, '12:00');
+  }
+  const ignored = plan({ ...input, ignoreOverlap:true });
+  assert.equal(ignored.missing, 0);
+  assert.deepEqual(ignored.items, [{ ...existing[0], tag:'A', minutes:120, overlapTags:['B'] }]);
+});
+
+test('ignore overlap preserves repeated weekday durations before filling other available time', () => {
+  const r = plan({ ...base, ignoreOverlap:true, dates:['2026-10-05', '2026-10-06', '2026-10-13'],
+    history:[{ date:'2026-09-29', start:'10:15', end:'11:15', tag:'A' }],
+    existing:[{ date:'2026-10-06', start:'09:00', end:'13:00', tag:'B' }] });
+  assert.equal(r.missing, 0);
+  assert.deepEqual(r.items.map(s => [s.date, s.start, s.end, s.overlapTags]), [
+    ['2026-10-06','10:15','11:15',['B']], ['2026-10-13','10:15','11:15',[]]
+  ]);
+});
+
+test('ignore overlap still blocks classes, holidays and other new shifts, and respects meals and limits', () => {
+  const history = [
+    { date:'2026-09-28', start:'09:00', end:'14:00', tag:'A' },
+    { date:'2026-09-21', start:'09:30', end:'12:00', tag:'A' }
+  ];
+  const r = plan({ ...base, ignoreOverlap:true, history, target:240, start:600, end:840, net:mealNet,
+    dates:['2026-10-05', '2026-10-12'], holiday:d=>d==='2026-10-12',
+    classes:()=>[{start:'11:00',end:'12:00'}],
+    existing:['A','B'].map(tag=>({date:'2026-10-05', start:'10:00', end:'11:00', tag})),
+    dailyMax:180 });
+  assert.equal(r.missing, 120);
+  assert.deepEqual(r.items.map(s=>[s.date,s.start,s.end,s.overlapTags]), [
+    ['2026-10-05','10:00','11:00',['A','B']], ['2026-10-05','13:00','14:00',[]]
+  ]);
+});
+
+test('ignore overlap works without history or a list of permitted tags', () => {
+  const existing = [{ date:base.dates[0], start:'09:00', end:'13:00', tag:'B' }];
+  const r = plan({ ...base, existing, ignoreOverlap:true });
+  assert.equal(r.missing, 0);
+  assert.deepEqual(r.items[0].overlapTags, ['B']);
+});
 test('deducts meals and prefers historical weekdays and start times', () => {
   const mealNet=s=>net(s)-Math.max(0,Math.min(minutes(s.end),780)-Math.max(minutes(s.start),720));
   const r=plan({...base,dates:['2026-10-05','2026-10-06'],end:900, history:[{date:'2026-09-29',start:'11:00',end:'14:00'}],net:mealNet});
